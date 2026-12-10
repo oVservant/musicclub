@@ -52,7 +52,15 @@ DRY = os.environ.get("DRY_RUN") == "1"
 def key():
     if os.environ.get("LIDARR_API_KEY"):
         return os.environ["LIDARR_API_KEY"]
-    return re.search(r"<ApiKey>([^<]+)</ApiKey>", KEY_FILE.read_text()).group(1)
+    if not KEY_FILE.exists():
+        sys.exit(
+            f"Lidarr API key not found: {KEY_FILE}\n"
+            "Start Lidarr first, or set LIDARR_API_KEY / LIDARR_KEY_FILE."
+        )
+    match = re.search(r"<ApiKey>([^<]+)</ApiKey>", KEY_FILE.read_text())
+    if not match:
+        sys.exit(f"No <ApiKey> in {KEY_FILE}; is Lidarr fully started?")
+    return match.group(1)
 
 
 def api(k, path, method="GET", payload=None):
@@ -72,8 +80,14 @@ def log(message):
 
 def main():
     k = key()
-    registry = json.loads(REG.read_text()) if REG.exists() else {"albums": {}}
-    albums = api(k, "/album")
+    try:
+        registry = json.loads(REG.read_text()) if REG.exists() else {"albums": {}}
+        albums = api(k, "/album")
+        artists = api(k, "/artist")
+    except urllib.error.URLError as exc:
+        print(f"Lidarr unreachable at {BASE}: {exc}", file=sys.stderr)
+        return 1
+
     by_id = {a["id"]: a for a in albums}
 
     pending = set()
@@ -94,12 +108,6 @@ def main():
     }
 
     changes = []
-    try:
-        artists = api(k, "/artist")
-    except urllib.error.URLError as exc:
-        print(f"Lidarr unreachable: {exc}", file=sys.stderr)
-        return 1
-
     for artist in artists:
         want = artist["id"] in wanted_artists
         if artist.get("monitored") != want or artist.get("monitorNewItems") != "none":

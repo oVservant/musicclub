@@ -70,16 +70,20 @@ def lidarr_key():
     if os.environ.get("LIDARR_API_KEY"):
         return os.environ["LIDARR_API_KEY"]
     path = Path(os.environ.get("LIDARR_KEY_FILE", HOME / "config" / "lidarr" / "config.xml"))
-    m = re.search(r"<ApiKey>([^<]+)</ApiKey>", path.read_text())
-    if not m:
-        sys.exit(f"No LIDARR_API_KEY and no <ApiKey> in {path}")
-    return m.group(1)
+    if not path.exists():
+        sys.exit(f"Lidarr API key not found: {path}\nStart Lidarr first, or set LIDARR_API_KEY.")
+    match = re.search(r"<ApiKey>([^<]+)</ApiKey>", path.read_text())
+    if not match:
+        sys.exit(f"No <ApiKey> in {path}; is Lidarr fully started?")
+    return match.group(1)
 
 
 def slskd_key():
     if os.environ.get("SLSKD_API_KEY"):
         return os.environ["SLSKD_API_KEY"]
     path = Path(os.environ.get("SLSKD_CONFIG_YML", HOME / "config" / "slskd" / "slskd.yml"))
+    if not path.exists():
+        sys.exit(f"slskd config not found: {path}\nCopy config/slskd/slskd.yml.example first.")
     text = path.read_text()
     try:
         import yaml

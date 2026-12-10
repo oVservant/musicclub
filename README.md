@@ -1,5 +1,7 @@
 # musicclub
 
+[![CI](https://github.com/oVservant/musicclub/actions/workflows/ci.yml/badge.svg)](https://github.com/oVservant/musicclub/actions/workflows/ci.yml)
+
 **Ask for an album in chat; get FLAC in Plex.** A small, headless pipeline that turns
 Soulseek into a music acquisition queue with quality preferences — without letting a media
 manager touch or re-download the library you already curate.
@@ -66,30 +68,53 @@ makes "download only what I asked for" an enforced invariant instead of a hope.
 
 ## Quick start
 
+### 1. Clone and set paths
+
 ```bash
 git clone https://github.com/oVservant/musicclub.git /srv/musicclub
 cd /srv/musicclub
 
 cp .env.example .env
-$EDITOR .env                        # MUSIC_LIBRARY, DOWNLOAD_DIR, PUID/PGID, TZ
+${EDITOR:-nano} .env          # MUSIC_LIBRARY, DOWNLOAD_DIR, PUID/PGID, TZ
+```
 
+`MUSIC_LIBRARY` is a **dedicated** folder Lidarr will own (create it empty). `DOWNLOAD_DIR` is
+the fast disk for in-progress downloads. Both are host paths; create them and export the file:
+
+```bash
+set -a; . ./.env; set +a
+mkdir -p "$MUSIC_LIBRARY" "$DOWNLOAD_DIR/incomplete"
+```
+
+### 2. Create configs and secrets
+
+```bash
 cp config/slskd/slskd.yml.example config/slskd/slskd.yml
 cp config/soularr/config.ini.example config/soularr/config.ini
 cp config/requested.json.example config/requested.json
-
-mkdir -p "$DOWNLOAD_DIR/incomplete"
 chmod 600 config/slskd/slskd.yml config/soularr/config.ini
 ```
 
-Fill `config/slskd/slskd.yml`:
+Generate three random values for slskd (web password, JWT key, API key):
 
-- `web.authentication.password` and `jwt.key` — any long random strings
-- `web.authentication.api_keys.soularr.key` — a long random string (soularr will use it)
-- Soulseek username/password — or leave the placeholders and run
-  `scripts/set-soulseek-credentials.sh`, which prompts with hidden input and removes the
-  `no_connect` flag.
+```bash
+python3 - <<'PY'
+import secrets
+print("web password:", secrets.token_urlsafe(24))
+print("jwt key     :", secrets.token_urlsafe(48))
+print("api key     :", secrets.token_urlsafe(32))
+PY
+```
 
-Start the stack:
+Fill `config/slskd/slskd.yml` with those values:
+
+- `web.authentication.username` / `.password` — the web UI login (template user: `musicclub`)
+- `web.authentication.jwt.key` — the JWT key
+- `web.authentication.api_keys.soularr.key` — the same API key you will paste into soularr
+- `soulseek.username` / `soulseek.password` — or leave the placeholders and use the script in
+  step 4
+
+### 3. Start slskd and Lidarr
 
 ```bash
 docker compose up -d slskd lidarr
@@ -101,7 +126,17 @@ docker compose logs -f slskd
 > requests"* early, but the socket does not exist until the scan finishes — `curl` gets
 > `connection reset`. This is expected; later starts use the cache and are fast.
 
-Then configure Lidarr (`http://<host>:8686`):
+### 4. Load the Soulseek credentials
+
+```bash
+scripts/set-soulseek-credentials.sh
+```
+
+It asks for username/password with hidden input, writes them to `slskd.yml`, removes the
+`no_connect` flag and restarts slskd. Open `http://<host>:5030`, log in with the web credentials
+from step 2, and check that the client is connected and the share scan is running.
+
+### 5. Configure Lidarr (`http://<host>:8686`)
 
 1. **Settings → Media Management → Root Folder**: add `/music` (the container path of
    `MUSIC_LIBRARY`). Use a **dedicated folder**: Lidarr 3's daily `Rescan Folders` task has
@@ -113,28 +148,68 @@ Then configure Lidarr (`http://<host>:8686`):
 3. **Settings → Connect → Plex Media Server**: host `host.docker.internal`, port `32400`,
    your Plex token, **Map Paths From** `/music`, **Map Paths To** the path Plex sees (e.g.
    `/data/music`), *Update Library* on. Without the mapping Plex receives a path it does not
-   know and silently refreshes nothing.
+   know and silently refreshes nothing. The token is in Plex Web → any item → `⋯` → *Get Info* →
+   *View XML*: copy the `X-Plex-Token=...` value from the URL.
 4. **Plex**: add `MUSIC_LIBRARY` as an additional folder of your existing Music library
    (*Manage → Libraries → Edit → Add folders*). Existing music stays where it is; new requests
    land in the dedicated root and appear in the same Plex library.
 
-Get the two API keys and fill `config/soularr/config.ini`:
+### 6. Connect soularr
 
 ```bash
-grep -oP '(?<=<ApiKey>)[^<]+' config/lidarr/config.xml   # Lidarr
-grep -A2 'api_keys:' config/slskd/slskd.yml              # slskd
-docker compose up -d soularr
+grep -oP '(?<=<ApiKey>)[^<]+' config/lidarr/config.xml   # Lidarr key
+grep -A3 'api_keys:' config/slskd/slskd.yml              # slskd key
 ```
 
-Install the guard so nothing outside the request list can ever download:
+Put the Lidarr key in `[Lidarr] api_key` and the slskd key in `[Slskd] api_key` of
+`config/soularr/config.ini`, then:
+
+```bash
+docker compose up -d soularr
+docker compose logs -f soularr
+```
+
+### 7. Verify the installation
+
+```bash
+scripts/doctor.py
+```
+
+It checks the env paths, Lidarr (root folder, quality profile, Plex notification), slskd
+(connection and shared files), the guard cron and the Plex DB. Fix every `[fail]` before
+requesting music; `[warn]` lines are optional features. A healthy install looks like this:
+
+```
+musicclub doctor
+
+[ok]   MUSIC_LIBRARY: /mnt/disk/MusicClub
+[ok]   DOWNLOAD_DIR: /srv/musicclub/downloads
+[ok]   request registry: 0 album(s)
+[ok]   Lidarr 3.1.6 at http://127.0.0.1:8686/api/v1
+[ok]   root folder /music exists
+[ok]   quality profile 'FLAC > MP3-320'
+[ok]   Plex notification (mapping /music -> /data/music)
+[ok]   slskd 0.26.2 connected and logged in
+[ok]   sharing 12,345 files in 1 directory
+[ok]   guard cron installed
+[ok]   Plex DB readable: /var/lib/plexmediaserver/.../com.plexapp.plugins.library.db
+
+11 ok, 0 warnings, 0 failures
+```
+
+### 8. Install the guard cron
 
 ```bash
 crontab -e
 */2 * * * * cd /srv/musicclub && /usr/bin/python3 scripts/guard.py >> config/guard.log 2>&1
 ```
 
-Optionally point `PLEX_DB` in `.env` at Plex's `com.plexapp.plugins.library.db` so
-`musicctl add` can refuse albums you already own.
+`doctor.py` warns until this entry exists. If your distro does not ship `/usr/bin/python3`, use
+the path printed by `command -v python3`.
+
+Optional: set `PLEX_DB` in `.env` to Plex's `com.plexapp.plugins.library.db` so `musicctl add`
+refuses albums you already own.
+
 
 ## Daily use
 
@@ -172,9 +247,12 @@ Consequences:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `MUSIC_LIBRARY` | — | library path on the host (Plex scans it, slskd shares it `:ro`) |
-| `DOWNLOAD_DIR` | — | fast disk for in-progress downloads |
-| `PUID` / `PGID` | `1000` | container user |
+| `MUSIC_LIBRARY` | — | host path of the dedicated library root Lidarr owns; Plex scans it, slskd shares it `:ro` |
+| `DOWNLOAD_DIR` | — | host path on the fast disk for in-progress downloads |
+| `PUID` / `PGID` | `1000` | owner of the container processes |
+| `SLSKD_WEB_PORT` / `LIDARR_PORT` / `SOULARR_PORT` | `5030` / `8686` / `8265` | host ports mapped to the web UIs |
+| `SLSKD_PEER_PORT` | `50300` | incoming Soulseek connections (forward it on your router if you can) |
+| `SCRIPT_INTERVAL` | `300` | seconds between soularr cycles |
 | `TZ` | `Etc/UTC` | timezone |
 | `LIDARR_URL` | `http://127.0.0.1:8686/api/v1` | Lidarr API |
 | `SLSKD_URL` | `http://127.0.0.1:5030/api/v0` | slskd API |
@@ -208,6 +286,58 @@ Helper scripts read `.env` automatically.
   albums; the Plex check covers duplicates. That is the intended trade-off here.
 
 More diagnostics in [docs/troubleshooting.md](docs/troubleshooting.md).
+
+## Repo layout
+
+```
+docker-compose.yml              slskd + Lidarr + soularr
+config/slskd/slskd.yml.example  client, shares, API key
+config/soularr/config.ini.example  format priority and bridge settings
+config/requested.json.example   empty request registry
+scripts/musicctl.py             request CLI: lookup / add / list / status / queue
+scripts/guard.py                enforces "download only what was requested" (cron)
+scripts/doctor.py               installation checks
+scripts/set-soulseek-credentials.sh
+docs/troubleshooting.md
+```
+
+## FAQ
+
+**Do I need to import my existing library into Lidarr?**
+No. Lidarr only needs to know about albums you request. The duplicate check reads Plex's
+database instead. Importing a big collection into Lidarr triggers mass monitoring and is the
+reason for the dedicated library root.
+
+**Do I need Plex?**
+Plex provides the library UI and the automatic refresh after import. Any player can read
+`MUSIC_LIBRARY`, but steps 5.3/5.4 and the duplicate check are Plex-specific. Without Plex,
+skip them and refresh your player manually.
+
+**Does `guard.py` delete files?**
+Never. It only changes Lidarr's `monitored` flags. Nothing touches the filesystem.
+
+**Can I add albums from Lidarr's UI instead of the CLI?**
+It will be unmonitored within two minutes, by design. Use `musicctl add` (or a chat front-end
+that calls it).
+
+**An album never downloads.**
+Run `scripts/doctor.py`, then read `docker logs soularr`. The usual cause is that no remote
+folder contains every track of the selected release; see
+[docs/troubleshooting.md](docs/troubleshooting.md).
+
+**Can I queue several albums?**
+Yes. soularr processes up to `number_of_albums_to_grab` (default 5) per cycle, every
+`SCRIPT_INTERVAL` seconds (default 300).
+
+## Tested with
+
+- slskd `0.26.2`
+- Lidarr `3.1.6.5079` (Lidarr 3)
+- soularr image `mrusse08/soularr:latest`
+- Plex Media Server with a Music library
+- Docker Compose v2 on Linux
+
+Not tested on Windows or macOS hosts; paths, permissions and cron differ.
 
 ## Legal
 

@@ -16,7 +16,7 @@ jobs:
           python-version: "3.12"
 
       - name: Byte-compile helper scripts
-        run: python -m py_compile scripts/musicctl.py scripts/guard.py
+        run: python -m py_compile scripts/musicctl.py scripts/guard.py scripts/doctor.py
 
       - name: Shell syntax
         run: bash -n scripts/set-soulseek-credentials.sh
