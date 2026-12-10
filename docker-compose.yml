@@ -1,0 +1,73 @@
+name: musicclub
+
+# Soulseek -> Lidarr -> Plex
+#
+#   downloads  -> fast disk (SSD/NVMe), temporary
+#   library    -> big disk, shared read-only with Soulseek and scanned by Plex
+#
+# MUSIC_LIBRARY is the library root that **Lidarr owns**. Point it at a dedicated
+# folder, not at a large pre-existing collection: Lidarr 3 rescans root folders
+# daily with AddNewArtists=true and would import (and later manage) everything.
+# Plex can scan this folder as an additional location of its Music library, and
+# slskd can share it together with your legacy folders.
+#
+# Both paths must be visible with the SAME container paths in every service:
+#   /downloads  (soularr renames/moves here, Lidarr imports from here)
+#   /music      (Lidarr library root, Plex library root)
+
+x-common: &common
+  restart: unless-stopped
+  environment:
+    PUID: ${PUID:-1000}
+    PGID: ${PGID:-1000}
+    TZ: ${TZ:-Etc/UTC}
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+
+services:
+  # Headless Soulseek client: web UI + REST API + incoming peer connections.
+  slskd:
+    image: slskd/slskd:latest
+    container_name: slskd
+    restart: unless-stopped
+    # The official image refuses PUID/PGID when `user:` is set. Pick one: here we
+    # use `user:` and therefore do NOT inherit x-common's environment.
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+    ports:
+      - "${SLSKD_WEB_PORT:-5030}:5030"     # web UI / API
+      - "${SLSKD_PEER_PORT:-50300}:50300"  # incoming peers (forward this on your router)
+    volumes:
+      - ./config/slskd:/app
+      - ${DOWNLOAD_DIR:?set DOWNLOAD_DIR in .env}:/downloads
+      - ${MUSIC_LIBRARY:?set MUSIC_LIBRARY in .env}:/music:ro
+
+  # The request ledger. It does NOT need to own your existing library.
+  lidarr:
+    <<: *common
+    image: lscr.io/linuxserver/lidarr:latest
+    container_name: lidarr
+    ports:
+      - "${LIDARR_PORT:-8686}:8686"
+    volumes:
+      - ./config/lidarr:/config
+      - ${DOWNLOAD_DIR:?set DOWNLOAD_DIR in .env}:/downloads
+      - ${MUSIC_LIBRARY:?set MUSIC_LIBRARY in .env}:/music
+
+  # Bridge: reads Lidarr's wanted list, searches slskd, downloads, tells Lidarr to import.
+  soularr:
+    image: mrusse08/soularr:latest
+    container_name: soularr
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      SCRIPT_INTERVAL: ${SCRIPT_INTERVAL:-300}
+      WEBUI_ENABLED: "true"
+      IN_DOCKER: "true"
+    ports:
+      - "${SOULARR_PORT:-8265}:8265"
+    volumes:
+      - ./config/soularr:/data
+      - ${DOWNLOAD_DIR:?set DOWNLOAD_DIR in .env}:/downloads

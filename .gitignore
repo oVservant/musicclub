@@ -1,0 +1,19 @@
+# secrets and runtime state — never commit these
+.env
+config/slskd/slskd.yml
+config/soularr/config.ini
+config/requested.json
+config/lidarr/
+config/soularr/soularr.log
+config/soularr/.current_page.txt
+config/soularr/failed_imports.json
+config/guard.log
+
+# python
+__pycache__/
+*.py[cod]
+
+# editors / OS
+.DS_Store
+.idea/
+.vscode/

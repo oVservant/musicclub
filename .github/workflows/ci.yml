@@ -1,0 +1,28 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Byte-compile helper scripts
+        run: python -m py_compile scripts/musicctl.py scripts/guard.py
+
+      - name: Shell syntax
+        run: bash -n scripts/set-soulseek-credentials.sh
+
+      - name: Validate compose file
+        env:
+          MUSIC_LIBRARY: /tmp/music
+          DOWNLOAD_DIR: /tmp/downloads
+        run: docker compose config -q

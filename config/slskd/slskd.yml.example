@@ -1,0 +1,53 @@
+# slskd — headless Soulseek client
+# Copy to config/slskd/slskd.yml and fill the CHANGE_ME values.
+# Docs: https://github.com/slskd/slskd/blob/master/docs/config.md
+
+remote_configuration: true
+instance_name: musicclub
+
+# Keep slskd offline until real credentials are in place. Starting it with
+# placeholder credentials can log into somebody else's account.
+# scripts/set-soulseek-credentials.sh fills the credentials and removes this flag.
+flags:
+  no_connect: true
+
+directories:
+  incomplete: /downloads/incomplete
+  downloads: /downloads
+
+shares:
+  directories:
+    - /music          # mounted :ro in docker-compose.yml
+  filters:
+    - ^\._            # AppleDouble files from exFAT/NTFS disks
+    - \.DS_Store$
+    - Thumbs\.db$
+    - desktop\.ini$
+    - \.ini$
+
+transfers:
+  download:
+    destination:
+      subdirectory: ${SOURCE_DIRECTORY}
+      exists: rename
+
+web:
+  port: 5030
+  authentication:
+    disabled: false
+    username: musicclub
+    password: CHANGE_ME_WEB_UI_PASSWORD
+    jwt:
+      key: CHANGE_ME_LONG_RANDOM_JWT_SECRET
+    api_keys:
+      # soularr must use this same key in config/soularr/config.ini
+      soularr:
+        key: CHANGE_ME_LONG_RANDOM_API_KEY
+        role: readwrite
+
+soulseek:
+  username: CHANGE_ME_SOULSEEK_USER
+  password: CHANGE_ME_SOULSEEK_PASSWORD
+  listen_port: 50300
+  description: |
+    Musicclub — FLAC first. Sharing my music library.
