@@ -5,7 +5,7 @@ Invariant enforced on every run:
 
   * an album is monitored only if it is listed in the registry AND not complete yet;
   * an artist is monitored only while one of its requested albums is still incomplete;
-  * every artist gets monitorNewTypes/monitorNewItems = none.
+  * every artist gets monitorNewItems = none.
 
 Because the library is managed in Plex, a completed album is deliberately left
 unmonitored: deleting it from Plex will not trigger a re-download.
