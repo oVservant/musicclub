@@ -287,6 +287,27 @@ Helper scripts read `.env` automatically.
 
 More diagnostics in [docs/troubleshooting.md](docs/troubleshooting.md).
 
+## Tests
+
+Two kinds, both in `tests/`:
+
+- **Property tests** (`test_norm.py`): Hypothesis generates arbitrary text and checks the
+  duplicate-check key is stable — idempotent, case/accent/punctuation-insensitive, and it keeps
+  non-Latin scripts instead of erasing them.
+- **Model-based test** (`test_guard_model.py`): a fake Lidarr (albums, track stats, artists) is
+  driven through random sequences of requests, completed downloads, Plex deletions and UI
+  meddling. After every guard run it asserts the request-only invariant, that a delivered album
+  is never monitored again, and that a second run changes nothing.
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+pytest -q
+```
+
+The suite is written to fail on planted bugs: reverting the accent normalization breaks 4
+tests, and dropping the `delivered` check breaks 2.
+
 ## Repo layout
 
 ```
@@ -294,10 +315,11 @@ docker-compose.yml              slskd + Lidarr + soularr
 config/slskd/slskd.yml.example  client, shares, API key
 config/soularr/config.ini.example  format priority and bridge settings
 config/requested.json.example   empty request registry
-scripts/musicctl.py             request CLI: lookup / add / list / status / queue
+scripts/musicctl.py             request CLI: add / lookup / list / status / queue
 scripts/guard.py                enforces "download only what was requested" (cron)
 scripts/doctor.py               installation checks
 scripts/set-soulseek-credentials.sh
+tests/                          Hypothesis property and model tests
 docs/troubleshooting.md
 ```
 

@@ -32,6 +32,7 @@ import sqlite3
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -164,7 +165,11 @@ def plex_albums():
 
 
 def norm(value):
-    return re.sub(r"[^a-z0-9]+", " ", (value or "").lower()).strip()
+    """Case/accent/punctuation-insensitive key used for fuzzy matching."""
+    text = unicodedata.normalize("NFKD", value or "")
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    text = text.casefold().replace("&", " and ")
+    return "".join(ch for ch in text if ch.isalnum())
 
 
 def in_plex(artist, album):
@@ -193,12 +198,17 @@ def load_registry():
 
 def register_album(album, artist_id):
     reg = load_registry()
-    reg.setdefault("albums", {})[str(album["id"])] = {
+    key = str(album["id"])
+    entry = reg.setdefault("albums", {}).get(key, {})
+    entry.update({
         "artistId": artist_id,
         "artist": (album.get("artist") or {}).get("artistName", ""),
         "title": album["title"],
         "added": time.strftime("%Y-%m-%d"),
-    }
+        # an explicit request re-arms an album that guard.py had marked delivered
+        "delivered": False,
+    })
+    reg["albums"][key] = entry
     REGISTRY.parent.mkdir(parents=True, exist_ok=True)
     REGISTRY.write_text(json.dumps(reg, indent=2, ensure_ascii=False) + "\n")
 

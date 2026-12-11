@@ -12,6 +12,7 @@ config/guard.log
 # python
 __pycache__/
 *.py[cod]
+.venv/
 
 # editors / OS
 .DS_Store

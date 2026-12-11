@@ -18,6 +18,11 @@ jobs:
       - name: Byte-compile helper scripts
         run: python -m py_compile scripts/musicctl.py scripts/guard.py scripts/doctor.py
 
+      - name: Property and model tests
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pytest -q
+
       - name: Shell syntax
         run: bash -n scripts/set-soulseek-credentials.sh
 
